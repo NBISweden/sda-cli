@@ -13,6 +13,7 @@ import (
 	_ "github.com/NBISweden/sda-cli/login"
 	_ "github.com/NBISweden/sda-cli/upload"
 	_ "github.com/NBISweden/sda-cli/version"
+	_ "github.com/NBISweden/sda-cli/delete"
 )
 
 func main() {
