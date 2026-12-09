@@ -3,11 +3,14 @@ package delete
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 
 	rootcmd "github.com/NBISweden/sda-cli/cmd"
 	"github.com/NBISweden/sda-cli/helpers"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/spf13/cobra"
 )
 
@@ -66,6 +69,28 @@ func Delete(args []string, configPath string) error {
 
 // deleteFiles removes the given files from the user's bucket
 func deleteFiles(s3Client *s3.Client, bucket string, filesList []string) error {
+	// Check that all files exist in bucket before start deleting
+	var missingFiles []string
+	for _, file := range filesList {
+		_, err := s3Client.HeadObject(context.Background(), &s3.HeadObjectInput{
+			Bucket: aws.String(bucket),
+			Key:    aws.String(file),
+		})
+		if err != nil {
+			var notFound *types.NotFound
+			if errors.As(err, &notFound) {
+				missingFiles = append(missingFiles, file)
+
+				continue
+			}
+
+			return fmt.Errorf("failed to check file %s, reason: %v", file, err)
+		}
+	}
+	if len(missingFiles) > 0 {
+		return fmt.Errorf("files not found: %s", strings.Join(missingFiles, ", "))
+	}
+
 	for _, file := range filesList {
 		_, err := s3Client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
 			Bucket: aws.String(bucket),
