@@ -1,10 +1,13 @@
 package delete
 
 import (
+	"context"
 	"errors"
 
 	rootcmd "github.com/NBISweden/sda-cli/cmd"
 	"github.com/NBISweden/sda-cli/helpers"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/spf13/cobra"
 )
 
@@ -53,6 +56,26 @@ func Delete(args []string, configPath string) error {
 		return errors.New("no files to delete")
 	}
 
-	return nil
+	s3Client, err := helpers.CreateS3Client(*config, "us-east-1")
+	if err != nil {
+		return err
+	}
 
+	return deleteFiles(s3Client, config.AccessKey, args)
+}
+
+// deleteFiles removes the given files from the user's bucket
+func deleteFiles(s3Client *s3.Client, bucket string, filesList []string) error {
+	for _, file := range filesList {
+		_, err := s3Client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
+			Bucket: aws.String(bucket),
+			Key:    aws.String(file),
+		})
+		if err != nil {
+			return fmt.Errorf("failed to delete file %s, reason: %v", file, err)
+		}
+		fmt.Printf("Deleted file: %s\n", file)
+	}
+
+	return nil
 }
