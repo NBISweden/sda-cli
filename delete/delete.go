@@ -32,7 +32,7 @@ Before deleting, the command checks that all given files or directories exist.
 If any are missing, nothing is deleted.
 
 Use '--dry-run' to see which files would be deleted without deleting them.`,
-	// TODO: add the args if necessary
+	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		configPath := cmd.Root().Flag("config").Value.String()
 		err := Delete(args, configPath)
@@ -52,7 +52,7 @@ func init() {
 
 func Delete(args []string, configPath string) error {
 
-	// Get the configuration file or the .sda-cli-session
+	// Get the configuration file
 	config, err := helpers.GetAuth(configPath)
 	if err != nil {
 		return err
@@ -63,13 +63,7 @@ func Delete(args []string, configPath string) error {
 		return err
 	}
 
-	// print the host_base for the user
 	helpers.PrintHostBase(config.HostBase)
-
-	// Check that input file(s)/folder have been provided
-	if len(args) == 0 {
-		return errors.New("no files to delete")
-	}
 
 	s3Client, err := helpers.CreateS3Client(*config, "us-east-1")
 	if err != nil {
