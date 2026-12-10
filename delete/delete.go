@@ -15,6 +15,7 @@ import (
 )
 
 var recursiveDelete bool
+var dryRun bool
 
 var deleteCmd = &cobra.Command{
 	Use:   "delete [flags] [args]",
@@ -36,6 +37,7 @@ var deleteCmd = &cobra.Command{
 func init() {
 	rootcmd.AddCommand(deleteCmd)
 	deleteCmd.Flags().BoolVarP(&recursiveDelete, "recursive", "r", false, "Delete direcotries recursively. Without this flag, paths will be treated as files")
+	deleteCmd.Flags().BoolVar(&dryRun, "dry-run", false, "Show which files would be deleted without deleting them")
 }
 
 func Delete(args []string, configPath string) error {
@@ -124,6 +126,14 @@ func deleteFiles(s3Client *s3.Client, bucket string, filesList []string) error {
 	}
 	if len(missingFiles) > 0 {
 		return fmt.Errorf("files not found: %s", strings.Join(missingFiles, ", "))
+	}
+
+	if dryRun {
+		for _, file := range filesList {
+			fmt.Printf("Would delete file: %s\n", file)
+		}
+
+		return nil
 	}
 
 	for _, file := range filesList {
