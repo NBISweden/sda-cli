@@ -64,7 +64,42 @@ func Delete(args []string, configPath string) error {
 		return err
 	}
 
+	if recursiveDelete {
+		return deleteDirectories(s3Client, *config, args)
+	}
+
 	return deleteFiles(s3Client, config.AccessKey, args)
+}
+
+// deleteDirectories removes all files under the given directories in the user's folder
+func deleteDirectories(s3Client *s3.Client, config helpers.Config, dirs []string) error {
+	var filesList []string
+	var missingDirs []string
+	for _, dir := range dirs {
+		// Add a trailing slash so that e.g. "dir" does not also match "dir2"
+		prefix := strings.TrimSuffix(dir, "/") + "/"
+
+		objects, err := helpers.ListFiles(config, prefix)
+		if err != nil {
+			return fmt.Errorf("failed to list files in %s, reason: %v", dir, err)
+		}
+
+		// A directory with no files under it does not exist in S3
+		if len(objects) == 0 {
+			missingDirs = append(missingDirs, dir)
+
+			continue
+		}
+
+		for _, object := range objects {
+			filesList = append(filesList, strings.TrimPrefix(aws.ToString(object.Key), config.AccessKey+"/"))
+		}
+	}
+	if len(missingDirs) > 0 {
+		return fmt.Errorf("directories not found: %s", strings.Join(missingDirs, ", "))
+	}
+
+	return deleteFiles(s3Client, config.AccessKey, filesList)
 }
 
 // deleteFiles removes the given files from the user's bucket
