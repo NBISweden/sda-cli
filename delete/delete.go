@@ -18,10 +18,20 @@ var recursiveDelete bool
 var dryRun bool
 
 var deleteCmd = &cobra.Command{
-	Use:   "delete [flags] [args]",
+	Use:   "delete [flags] [file(s) | folder(s)]",
 	Short: "Delete files from inbox",
-	// TODO: add more details in the long description
-	Long: `Deletes files in the user's folder in the Sensitive Data Archive (SDA)`,
+	Long: `Delete files or directories from the user's folder in the Sensitive Data Archive (SDA).
+
+Paths are given as they appear in the inbox, as shown by 'sda-cli list'
+(e.g. 'data/sample.c4gh').
+
+By default, each argument is treated as a single file. Use '--recursive' (-r)
+to delete everything under a directory instead.
+
+Before deleting, the command checks that all given files or directories exist.
+If any are missing, nothing is deleted.
+
+Use '--dry-run' to see which files would be deleted without deleting them.`,
 	// TODO: add the args if necessary
 	RunE: func(cmd *cobra.Command, args []string) error {
 		configPath := cmd.Root().Flag("config").Value.String()
