@@ -1,0 +1,154 @@
+package delete
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/golang-jwt/jwt"
+	"github.com/johannesboyne/gofakes3"
+	"github.com/johannesboyne/gofakes3/backend/s3mem"
+	"github.com/stretchr/testify/suite"
+)
+
+type DeleteTestSuite struct {
+	suite.Suite
+	configPath   string
+	testFiles    []string
+	s3HTTPServer *httptest.Server
+	s3Client     *s3.Client
+}
+
+var configFormat = `
+access_token = %[1]s
+host_base = %[2]s
+encoding = UTF-8
+host_bucket = %[2]s
+multipart_chunk_size_mb = 50
+secret_key = dummy
+access_key = dummy
+use_https = False
+check_ssl_certificate = False
+check_ssl_hostname = False
+socket_timeout = 30
+human_readable_sizes = True
+guess_mime_type = True
+encrypt = False
+`
+
+func TestDeleteTestSuite(t *testing.T) {
+	suite.Run(t, new(DeleteTestSuite))
+}
+
+func (s *DeleteTestSuite) generateDummyToken() string {
+	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		s.FailNow("failed to generate key", err)
+	}
+
+	claims := &jwt.StandardClaims{
+		Issuer:    "test",
+		ExpiresAt: time.Now().Add(time.Minute * 2).Unix(),
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+	ss, err := token.SignedString(privateKey)
+	if err != nil {
+		s.FailNow("failed to sign token", err)
+	}
+
+	return ss
+}
+
+// inboxProxy mimics the SDA inbox proxy in front of gofakes3. Requests for a
+// single file in the user's bucket ("/<user>/<path>") are stored under
+// "<user>/<path>", the way the inbox stores them, so that they match the keys
+// returned by helpers.ListFiles. All other requests (create bucket, list) are
+// passed through unchanged. Without this the recursive delete cannot be tested.
+func inboxProxy(next http.Handler, user string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if key, ok := strings.CutPrefix(r.URL.Path, "/"+user+"/"); ok && key != "" {
+			r.URL.Path = "/" + user + "/" + user + "/" + key
+			r.URL.RawPath = ""
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *DeleteTestSuite) SetupSuite() {
+	accessToken := s.generateDummyToken()
+
+	backend := s3mem.New()
+	faker := gofakes3.New(backend)
+	s.s3HTTPServer = httptest.NewServer(inboxProxy(faker.Server(), "dummy"))
+
+	awsConfig, err := config.LoadDefaultConfig(context.Background(),
+		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("dummy", "dummy", accessToken)),
+		config.WithRegion("eu-central-1"),
+		config.WithBaseEndpoint(s.s3HTTPServer.URL),
+	)
+	if err != nil {
+		s.FailNow("failed to create aws config", err)
+	}
+
+	s.s3Client = s3.NewFromConfig(awsConfig, func(o *s3.Options) {
+		o.UsePathStyle = true
+		o.EndpointOptions.DisableHTTPS = true
+	})
+
+	cparams := &s3.CreateBucketInput{
+		Bucket: aws.String("dummy"),
+	}
+	_, err = s.s3Client.CreateBucket(context.Background(), cparams)
+	if err != nil {
+		s.FailNow("failed to create s3 bucket", err)
+	}
+
+	s.configPath = filepath.Join(s.T().TempDir(), "s3cmd.conf")
+	if err = os.WriteFile(s.configPath, fmt.Appendf([]byte{}, configFormat, accessToken, s.s3HTTPServer.URL), 0600); err != nil {
+		s.FailNow("failed to write to s3cmd.conf test file", err)
+	}
+
+}
+
+func (s *DeleteTestSuite) TearDownSuite() {
+	s.s3HTTPServer.Close()
+}
+
+func (s *DeleteTestSuite) SetupTest() {
+	deleteCmd.Root().Flag("config").Value.Set(s.configPath)
+	deleteCmd.Flag("recursive").Value.Set("false")
+	deleteCmd.Flag("dry-run").Value.Set("false")
+	os.Args = []string{"", "delete"}
+
+	s.testFiles = []string{
+		"dummyFolder1/testfile1",
+		"dummyFolder1/testfile2",
+		"dummyFolder2/testfile1",
+		"dummyFolder2/testfile2",
+	}
+	uploader := transfermanager.New(s.s3Client)
+	for _, file := range s.testFiles {
+		if _, err := uploader.UploadObject(context.Background(), &transfermanager.UploadObjectInput{
+			Body:            strings.NewReader("test content"),
+			Bucket:          aws.String("dummy"),
+			Key:             aws.String(file),
+			ContentEncoding: aws.String("UTF-8"),
+		}); err != nil {
+			s.FailNow("failed to upload test file", err)
+		}
+	}
+}
