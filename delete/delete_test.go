@@ -21,6 +21,7 @@ import (
 	"github.com/golang-jwt/jwt"
 	"github.com/johannesboyne/gofakes3"
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -151,4 +152,19 @@ func (s *DeleteTestSuite) SetupTest() {
 			s.FailNow("failed to upload test file", err)
 		}
 	}
+}
+
+func (s *DeleteTestSuite) TestDeleteNoConfig() {
+	os.Args = []string{"", "delete", "dummyFolder1/testfile1"}
+	deleteCmd.Root().Flag("config").Value.Set("")
+
+	err := deleteCmd.Execute()
+	assert.EqualError(s.T(), err, "failed to load config file, reason: failed to read the configuration file")
+}
+
+func (s *DeleteTestSuite) TestDeleteNoArgs() {
+	os.Args = []string{"", "delete"}
+
+	err := deleteCmd.Execute()
+	assert.EqualError(s.T(), err, "requires at least 1 arg(s), only received 0")
 }
