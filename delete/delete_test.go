@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -163,6 +164,21 @@ func (s *DeleteTestSuite) fileExists(file string) bool {
 	return err == nil
 }
 
+func (s *DeleteTestSuite) captureStdout() (string, error) {
+	rescueStdout := os.Stdout
+	r, w, _ := os.Pipe()
+	os.Stdout = w
+
+	err := deleteCmd.Execute()
+
+	_ = w.Close()
+	os.Stdout = rescueStdout
+	output, _ := io.ReadAll(r)
+	_ = r.Close()
+
+	return string(output), err
+}
+
 func (s *DeleteTestSuite) TestDeleteNoConfig() {
 	os.Args = []string{"", "delete", "dummyFolder1/testfile1"}
 	deleteCmd.Root().Flag("config").Value.Set("")
@@ -263,6 +279,49 @@ func (s *DeleteTestSuite) TestDeleteOneFolderNotFound() {
 
 	err := deleteCmd.Execute()
 	assert.EqualError(s.T(), err, "directories not found: wrongFolder")
+
+	for _, file := range s.testFiles {
+		assert.True(s.T(), s.fileExists(file))
+	}
+}
+
+func (s *DeleteTestSuite) TestDeleteDryRun() {
+	os.Args = []string{"", "delete", "--dry-run", "dummyFolder1/testfile1", "dummyFolder2/testfile2"}
+
+	output, err := s.captureStdout()
+	assert.NoError(s.T(), err)
+
+	assert.Contains(s.T(), output, "Would delete file: dummyFolder1/testfile1")
+	assert.Contains(s.T(), output, "Would delete file: dummyFolder2/testfile2")
+	assert.NotContains(s.T(), output, "Deleted file")
+
+	for _, file := range s.testFiles {
+		assert.True(s.T(), s.fileExists(file))
+	}
+}
+
+func (s *DeleteTestSuite) TestDeleteDryRunRecursive() {
+	os.Args = []string{"", "delete", "--dry-run", "-r", "dummyFolder1"}
+
+	output, err := s.captureStdout()
+	assert.NoError(s.T(), err)
+
+	assert.Contains(s.T(), output, "Would delete file: dummyFolder1/testfile1")
+	assert.Contains(s.T(), output, "Would delete file: dummyFolder1/testfile2")
+	assert.NotContains(s.T(), output, "dummyFolder2")
+	assert.NotContains(s.T(), output, "Deleted file")
+
+	for _, file := range s.testFiles {
+		assert.True(s.T(), s.fileExists(file))
+	}
+}
+
+func (s *DeleteTestSuite) TestDeleteDryRunFileNotFound() {
+	os.Args = []string{"", "delete", "--dry-run", "dummyFolder1/testfile1", "dummyFolder2/wrongfile"}
+
+	output, err := s.captureStdout()
+	assert.EqualError(s.T(), err, "files not found: dummyFolder2/wrongfile")
+	assert.NotContains(s.T(), output, "Would delete file")
 
 	for _, file := range s.testFiles {
 		assert.True(s.T(), s.fileExists(file))
