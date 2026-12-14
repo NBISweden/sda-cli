@@ -223,3 +223,48 @@ func (s *DeleteTestSuite) TestDeleteOneFileNotFound() {
 		assert.True(s.T(), s.fileExists(file))
 	}
 }
+
+func (s *DeleteTestSuite) TestDeleteOneFolder() {
+	os.Args = []string{"", "delete", "-r", "dummyFolder1"}
+
+	err := deleteCmd.Execute()
+	assert.NoError(s.T(), err)
+
+	assert.False(s.T(), s.fileExists("dummyFolder1/testfile1"))
+	assert.False(s.T(), s.fileExists("dummyFolder1/testfile2"))
+	assert.True(s.T(), s.fileExists("dummyFolder2/testfile1"))
+	assert.True(s.T(), s.fileExists("dummyFolder2/testfile2"))
+}
+
+func (s *DeleteTestSuite) TestDeleteTwoFolders() {
+	os.Args = []string{"", "delete", "-r", "dummyFolder1", "dummyFolder2"}
+
+	err := deleteCmd.Execute()
+	assert.NoError(s.T(), err)
+
+	for _, file := range s.testFiles {
+		assert.False(s.T(), s.fileExists(file))
+	}
+}
+
+func (s *DeleteTestSuite) TestDeleteFolderNotFound() {
+	os.Args = []string{"", "delete", "-r", "wrongFolder"}
+
+	err := deleteCmd.Execute()
+	assert.EqualError(s.T(), err, "directories not found: wrongFolder")
+
+	for _, file := range s.testFiles {
+		assert.True(s.T(), s.fileExists(file))
+	}
+}
+
+func (s *DeleteTestSuite) TestDeleteOneFolderNotFound() {
+	os.Args = []string{"", "delete", "-r", "dummyFolder1", "wrongFolder"}
+
+	err := deleteCmd.Execute()
+	assert.EqualError(s.T(), err, "directories not found: wrongFolder")
+
+	for _, file := range s.testFiles {
+		assert.True(s.T(), s.fileExists(file))
+	}
+}
