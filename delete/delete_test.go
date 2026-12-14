@@ -154,6 +154,15 @@ func (s *DeleteTestSuite) SetupTest() {
 	}
 }
 
+func (s *DeleteTestSuite) fileExists(file string) bool {
+	_, err := s.s3Client.HeadObject(context.Background(), &s3.HeadObjectInput{
+		Bucket: aws.String("dummy"),
+		Key:    aws.String(file),
+	})
+
+	return err == nil
+}
+
 func (s *DeleteTestSuite) TestDeleteNoConfig() {
 	os.Args = []string{"", "delete", "dummyFolder1/testfile1"}
 	deleteCmd.Root().Flag("config").Value.Set("")
@@ -167,4 +176,50 @@ func (s *DeleteTestSuite) TestDeleteNoArgs() {
 
 	err := deleteCmd.Execute()
 	assert.EqualError(s.T(), err, "requires at least 1 arg(s), only received 0")
+}
+
+func (s *DeleteTestSuite) TestDeleteOneFile() {
+	os.Args = []string{"", "delete", "dummyFolder1/testfile1"}
+
+	err := deleteCmd.Execute()
+	assert.NoError(s.T(), err)
+
+	assert.False(s.T(), s.fileExists("dummyFolder1/testfile1"))
+	assert.True(s.T(), s.fileExists("dummyFolder1/testfile2"))
+	assert.True(s.T(), s.fileExists("dummyFolder2/testfile1"))
+	assert.True(s.T(), s.fileExists("dummyFolder2/testfile2"))
+}
+
+func (s *DeleteTestSuite) TestDeleteTwoFiles() {
+	os.Args = []string{"", "delete", "dummyFolder1/testfile1", "dummyFolder2/testfile2"}
+
+	err := deleteCmd.Execute()
+	assert.NoError(s.T(), err)
+
+	assert.False(s.T(), s.fileExists("dummyFolder1/testfile1"))
+	assert.False(s.T(), s.fileExists("dummyFolder2/testfile2"))
+	assert.True(s.T(), s.fileExists("dummyFolder1/testfile2"))
+	assert.True(s.T(), s.fileExists("dummyFolder2/testfile1"))
+}
+
+func (s *DeleteTestSuite) TestDeleteFileNotFound() {
+	os.Args = []string{"", "delete", "dummyFolder1/wrongfile"}
+
+	err := deleteCmd.Execute()
+	assert.EqualError(s.T(), err, "files not found: dummyFolder1/wrongfile")
+
+	for _, file := range s.testFiles {
+		assert.True(s.T(), s.fileExists(file))
+	}
+}
+
+func (s *DeleteTestSuite) TestDeleteOneFileNotFound() {
+	os.Args = []string{"", "delete", "dummyFolder1/testfile1", "dummyFolder2/wrongfile"}
+
+	err := deleteCmd.Execute()
+	assert.EqualError(s.T(), err, "files not found: dummyFolder2/wrongfile")
+
+	for _, file := range s.testFiles {
+		assert.True(s.T(), s.fileExists(file))
+	}
 }
