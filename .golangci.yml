@@ -62,3 +62,6 @@ linters:
         disabled: true
       - name: unused-receiver # disable for now
         disabled: true
+      - name: unhandled-error # do not check stdout/stderr printing
+        arguments:
+          - "^fmt\\.(Print|Fprint)(f|ln)?$"
