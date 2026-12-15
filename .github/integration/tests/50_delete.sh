@@ -63,3 +63,29 @@ if ! s3cmd -c testing/directS3 ls "s3://test/$user/deleteFolder1/data_file2.c4gh
     exit 1
 fi
 echo "Delete with a missing file failed as expected and the existing file was kept"
+
+# Recursive delete test: a folder that does not exist should fail
+msg=$(./sda-cli --config testing/s3cmd.conf delete -r wrongFolder 2>&1 || true)
+if ! grep -q "directories not found: wrongFolder" <<< "$msg"; then
+    echo "Wrong error message for recursive delete of a missing folder: $msg"
+    exit 1
+fi
+echo "Recursive delete of a missing folder failed as expected"
+
+# Recursive delete test: all files in a folder that exists are deleted (success)
+output=$(./sda-cli --config testing/s3cmd.conf delete -r deleteFolder2)
+for file in data_file3.c4gh data_file4.c4gh; do
+    if ! grep -q "Deleted file: deleteFolder2/$file" <<< "$output"; then
+        echo "Recursive delete did not report the deleted file $file: $output"
+        exit 1
+    fi
+done
+if [ -n "$(s3cmd -c testing/directS3 ls "s3://test/$user/deleteFolder2/")" ]; then
+    echo "Files in deleteFolder2 were not deleted from the s3 backend"
+    exit 1
+fi
+if ! s3cmd -c testing/directS3 ls "s3://test/$user/deleteFolder1/data_file2.c4gh" | grep -q data_file2.c4gh; then
+    echo "Recursive delete removed a file outside deleteFolder2"
+    exit 1
+fi
+echo "Recursively deleted the folder from the s3 backend"
