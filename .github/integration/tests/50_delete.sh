@@ -39,3 +39,27 @@ if ! grep -q "files not found: deleteFolder1/wrongfile.c4gh" <<< "$msg"; then
     exit 1
 fi
 echo "Dry-run with a missing file failed as expected"
+
+# Delete test: a file that exists is deleted (success)
+output=$(./sda-cli --config testing/s3cmd.conf delete deleteFolder1/data_file1.c4gh)
+if ! grep -q "Deleted file: deleteFolder1/data_file1.c4gh" <<< "$output"; then
+    echo "Delete did not report the deleted file: $output"
+    exit 1
+fi
+if s3cmd -c testing/directS3 ls "s3://test/$user/deleteFolder1/data_file1.c4gh" | grep -q data_file1.c4gh; then
+    echo "File was not deleted from the s3 backend"
+    exit 1
+fi
+echo "Deleted the file from the s3 backend"
+
+# Delete test: two files where one does not exist should fail and delete nothing
+msg=$(./sda-cli --config testing/s3cmd.conf delete deleteFolder1/data_file2.c4gh deleteFolder1/wrongfile.c4gh 2>&1 || true)
+if ! grep -q "files not found: deleteFolder1/wrongfile.c4gh" <<< "$msg"; then
+    echo "Wrong error message for delete with a missing file: $msg"
+    exit 1
+fi
+if ! s3cmd -c testing/directS3 ls "s3://test/$user/deleteFolder1/data_file2.c4gh" | grep -q data_file2.c4gh; then
+    echo "The existing file was deleted even though the other file does not exist"
+    exit 1
+fi
+echo "Delete with a missing file failed as expected and the existing file was kept"
