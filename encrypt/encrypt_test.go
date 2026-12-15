@@ -266,7 +266,7 @@ func (s *EncryptTestSuite) TestStream() {
 	enc, err := io.ReadAll(fs.Reader)
 	assert.NoError(s.T(), err, "failed to read from encryption stream")
 	assert.Equal(s.T(), "crypt4gh", string(enc[:8]))
-	md5hash.Write([]byte("content"))
+	_, _ = md5hash.Write([]byte("content"))
 	// ensure that the MD5 is what we expect it to be after the file has been read fully.
 	assert.Equal(s.T(), hex.EncodeToString(md5hash.Sum(nil)), hex.EncodeToString(fs.UnencryptedMD5.Sum(nil)))
 
