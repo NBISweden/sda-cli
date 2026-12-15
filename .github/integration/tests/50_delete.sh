@@ -1,0 +1,41 @@
+#!/bin/bash
+set -e
+test_dir=$(dirname "$0")
+source "$test_dir/../scripts/checkers.sh"
+
+# inferred from access_key in testing/s3cmd.conf
+user=test_dummy.org
+
+# Create files in different folders for testing the deletion
+mkdir -p deleteFolder1 deleteFolder2
+cp data_files_enc/data_file.c4gh deleteFolder1/data_file1.c4gh
+cp data_files_enc/data_file.c4gh deleteFolder1/data_file2.c4gh
+cp data_files_enc/data_file.c4gh deleteFolder2/data_file3.c4gh
+cp data_files_enc/data_file.c4gh deleteFolder2/data_file4.c4gh
+
+# Upload the two folders and check the files
+./sda-cli --config testing/s3cmd.conf upload -r deleteFolder1 deleteFolder2
+check_uploaded_file "test/$user/deleteFolder1/data_file1.c4gh" data_file1.c4gh
+check_uploaded_file "test/$user/deleteFolder1/data_file2.c4gh" data_file2.c4gh
+check_uploaded_file "test/$user/deleteFolder2/data_file3.c4gh" data_file3.c4gh
+check_uploaded_file "test/$user/deleteFolder2/data_file4.c4gh" data_file4.c4gh
+
+# Dry-run test: the file is listed but not deleted (success)
+output=$(./sda-cli --config testing/s3cmd.conf delete --dry-run deleteFolder1/data_file1.c4gh)
+if ! grep -q "Would delete file: deleteFolder1/data_file1.c4gh" <<< "$output"; then
+    echo "Dry-run did not list the file: $output"
+    exit 1
+fi
+if ! s3cmd -c testing/directS3 ls "s3://test/$user/deleteFolder1/data_file1.c4gh" | grep -q data_file1.c4gh; then
+    echo "Dry-run deleted the file from the s3 backend"
+    exit 1
+fi
+echo "Dry-run listed the file without deleting it"
+
+# Dry-run test: the file does not exist and should fail
+msg=$(./sda-cli --config testing/s3cmd.conf delete --dry-run deleteFolder1/wrongfile.c4gh 2>&1 || true)
+if ! grep -q "files not found: deleteFolder1/wrongfile.c4gh" <<< "$msg"; then
+    echo "Wrong error message for dry-run with a missing file: $msg"
+    exit 1
+fi
+echo "Dry-run with a missing file failed as expected"
