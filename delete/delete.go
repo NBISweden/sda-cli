@@ -1,9 +1,11 @@
 package delete
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -18,6 +20,7 @@ import (
 var recursiveDelete bool
 var dryRun bool
 var accessToken string
+var assumeYes bool
 
 var deleteCmd = &cobra.Command{
 	Use:   "delete [flags] [file(s) | folder(s)]",
@@ -32,6 +35,9 @@ to delete everything under a directory instead.
 
 Before deleting, the command checks that all given files or directories exist.
 If any are missing, nothing is deleted.
+
+Before deleting, the files are listed and you are asked to confirm.
+Use '--yes' (-y) to skip the confirmation, e.g. in scripts.
 
 Use '--dry-run' to see which files would be deleted without deleting them.`,
 	Args: cobra.MinimumNArgs(1),
@@ -50,6 +56,7 @@ func init() {
 	rootcmd.AddCommand(deleteCmd)
 	deleteCmd.Flags().BoolVarP(&recursiveDelete, "recursive", "r", false, "Delete direcotries recursively. Without this flag, paths will be treated as files")
 	deleteCmd.Flags().BoolVar(&dryRun, "dry-run", false, "Show which files would be deleted without deleting them")
+	deleteCmd.Flags().BoolVarP(&assumeYes, "yes", "y", false, "Delete without asking for confirmation")
 	deleteCmd.Flags().StringVar(&accessToken, "access-token", "", "Access token for the SDA inbox service. This is optional if already set in the config file or as 'ACCESSTOKEN' environment variable")
 }
 
@@ -152,6 +159,16 @@ func deleteFiles(s3Client *s3.Client, bucket string, filesList []string) error {
 		return nil
 	}
 
+	if !assumeYes {
+		confirmed, err := confirmDelete(filesList)
+		if err != nil {
+			return err
+		}
+		if !confirmed {
+			return errors.New("delete cancelled, no files were deleted")
+		}
+	}
+
 	for _, file := range filesList {
 		_, err := s3Client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
 			Bucket: aws.String(bucket),
@@ -164,4 +181,23 @@ func deleteFiles(s3Client *s3.Client, bucket string, filesList []string) error {
 	}
 
 	return nil
+}
+
+// confirmDelete lists the files and asks the user to confirm the deletion.
+// Only "y" or "yes" confirms; anything else, including no input, cancels.
+func confirmDelete(filesList []string) (bool, error) {
+	_, _ = fmt.Println("The following files will be deleted:")
+	for _, file := range filesList {
+		_, _ = fmt.Printf("  %s\n", file)
+	}
+	_, _ = fmt.Printf("Delete %d file(s)? This cannot be undone. [y/N]: ", len(filesList))
+
+	input, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false, fmt.Errorf("failed to read confirmation, reason: %v", err)
+	}
+
+	answer := strings.ToLower(strings.TrimSpace(input))
+
+	return answer == "y" || answer == "yes", nil
 }
