@@ -141,6 +141,7 @@ func (s *DeleteTestSuite) SetupTest() {
 	deleteCmd.Root().Flag("config").Value.Set(s.configPath)
 	deleteCmd.Flag("recursive").Value.Set("false")
 	deleteCmd.Flag("dry-run").Value.Set("false")
+	deleteCmd.Flag("yes").Value.Set("false")
 	deleteCmd.Flag("access-token").Value.Set("")
 	_ = os.Unsetenv("ACCESSTOKEN")
 	os.Args = []string{"", "delete"}
@@ -189,6 +190,23 @@ func (s *DeleteTestSuite) captureStdout() (string, error) {
 	return string(output), err
 }
 
+// setStdin makes the given input available on stdin and returns a function that restores stdin
+func (s *DeleteTestSuite) setStdin(input string) func() {
+	rescueStdin := os.Stdin
+	r, w, err := os.Pipe()
+	if err != nil {
+		s.FailNow("failed to create pipe for stdin", err)
+	}
+	_, _ = w.WriteString(input)
+	_ = w.Close()
+	os.Stdin = r
+
+	return func() {
+		os.Stdin = rescueStdin
+		_ = r.Close()
+	}
+}
+
 func (s *DeleteTestSuite) TestDeleteNoConfig() {
 	os.Args = []string{"", "delete", "dummyFolder1/testfile1"}
 	deleteCmd.Root().Flag("config").Value.Set("")
@@ -205,7 +223,7 @@ func (s *DeleteTestSuite) TestDeleteNoArgs() {
 }
 
 func (s *DeleteTestSuite) TestDeleteOneFile() {
-	os.Args = []string{"", "delete", "dummyFolder1/testfile1"}
+	os.Args = []string{"", "delete", "--yes", "dummyFolder1/testfile1"}
 
 	err := deleteCmd.Execute()
 	assert.NoError(s.T(), err)
@@ -217,7 +235,7 @@ func (s *DeleteTestSuite) TestDeleteOneFile() {
 }
 
 func (s *DeleteTestSuite) TestDeleteTwoFiles() {
-	os.Args = []string{"", "delete", "dummyFolder1/testfile1", "dummyFolder2/testfile2"}
+	os.Args = []string{"", "delete", "--yes", "dummyFolder1/testfile1", "dummyFolder2/testfile2"}
 
 	err := deleteCmd.Execute()
 	assert.NoError(s.T(), err)
@@ -251,7 +269,7 @@ func (s *DeleteTestSuite) TestDeleteOneFileNotFound() {
 }
 
 func (s *DeleteTestSuite) TestDeleteOneFolder() {
-	os.Args = []string{"", "delete", "-r", "dummyFolder1"}
+	os.Args = []string{"", "delete", "--yes", "-r", "dummyFolder1"}
 
 	err := deleteCmd.Execute()
 	assert.NoError(s.T(), err)
@@ -263,7 +281,7 @@ func (s *DeleteTestSuite) TestDeleteOneFolder() {
 }
 
 func (s *DeleteTestSuite) TestDeleteTwoFolders() {
-	os.Args = []string{"", "delete", "-r", "dummyFolder1", "dummyFolder2"}
+	os.Args = []string{"", "delete", "--yes", "-r", "dummyFolder1", "dummyFolder2"}
 
 	err := deleteCmd.Execute()
 	assert.NoError(s.T(), err)
@@ -358,7 +376,7 @@ func (s *DeleteTestSuite) TestDeleteInvalidAccessTokenInEnvVariable() {
 
 func (s *DeleteTestSuite) TestDeleteValidAccessTokenInEnvVariable() {
 	_ = os.Setenv("ACCESSTOKEN", s.accessToken)
-	os.Args = []string{"", "delete", "dummyFolder1/testfile1"}
+	os.Args = []string{"", "delete", "--yes", "dummyFolder1/testfile1"}
 	deleteCmd.Root().Flag("config").Value.Set(s.configPathNoToken)
 
 	err := deleteCmd.Execute()
@@ -375,7 +393,7 @@ func (s *DeleteTestSuite) TestDeleteInvalidAccessTokenInFlag() {
 }
 
 func (s *DeleteTestSuite) TestDeleteValidAccessTokenInFlag() {
-	os.Args = []string{"", "delete", "--access-token", s.accessToken, "dummyFolder1/testfile1"}
+	os.Args = []string{"", "delete", "--yes", "--access-token", s.accessToken, "dummyFolder1/testfile1"}
 	deleteCmd.Root().Flag("config").Value.Set(s.configPathNoToken)
 
 	err := deleteCmd.Execute()
@@ -385,9 +403,49 @@ func (s *DeleteTestSuite) TestDeleteValidAccessTokenInFlag() {
 
 func (s *DeleteTestSuite) TestDeleteAccessTokenFlagOverrulesEnvVariable() {
 	_ = os.Setenv("ACCESSTOKEN", "BadToken")
-	os.Args = []string{"", "delete", "--access-token", s.accessToken, "dummyFolder1/testfile1"}
+	os.Args = []string{"", "delete", "--yes", "--access-token", s.accessToken, "dummyFolder1/testfile1"}
 
 	err := deleteCmd.Execute()
 	assert.NoError(s.T(), err)
 	assert.False(s.T(), s.fileExists("dummyFolder1/testfile1"))
+}
+
+func (s *DeleteTestSuite) TestDeleteConfirmYes() {
+	restoreStdin := s.setStdin("y\n")
+	defer restoreStdin()
+	os.Args = []string{"", "delete", "dummyFolder1/testfile1"}
+
+	output, err := s.captureStdout()
+	assert.NoError(s.T(), err)
+
+	assert.Contains(s.T(), output, "The following files will be deleted:\n  dummyFolder1/testfile1\n")
+	assert.Contains(s.T(), output, "Delete 1 file(s)? This cannot be undone. [y/N]: ")
+	assert.Contains(s.T(), output, "Deleted file: dummyFolder1/testfile1")
+	assert.False(s.T(), s.fileExists("dummyFolder1/testfile1"))
+}
+
+func (s *DeleteTestSuite) TestDeleteConfirmNo() {
+	restoreStdin := s.setStdin("n\n")
+	defer restoreStdin()
+	os.Args = []string{"", "delete", "-r", "dummyFolder1"}
+
+	output, err := s.captureStdout()
+	assert.EqualError(s.T(), err, "delete cancelled, no files were deleted")
+
+	assert.Contains(s.T(), output, "Delete 2 file(s)? This cannot be undone. [y/N]: ")
+	assert.NotContains(s.T(), output, "Deleted file")
+	for _, file := range s.testFiles {
+		assert.True(s.T(), s.fileExists(file))
+	}
+}
+
+func (s *DeleteTestSuite) TestDeleteConfirmNoInput() {
+	// No input, e.g. when stdin is not a terminal, cancels the deletion
+	restoreStdin := s.setStdin("")
+	defer restoreStdin()
+	os.Args = []string{"", "delete", "dummyFolder1/testfile1"}
+
+	_, err := s.captureStdout()
+	assert.EqualError(s.T(), err, "delete cancelled, no files were deleted")
+	assert.True(s.T(), s.fileExists("dummyFolder1/testfile1"))
 }
