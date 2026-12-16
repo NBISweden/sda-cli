@@ -28,10 +28,12 @@ import (
 
 type DeleteTestSuite struct {
 	suite.Suite
-	configPath   string
-	testFiles    []string
-	s3HTTPServer *httptest.Server
-	s3Client     *s3.Client
+	configPath        string
+	configPathNoToken string
+	accessToken       string
+	testFiles         []string
+	s3HTTPServer      *httptest.Server
+	s3Client          *s3.Client
 }
 
 var configFormat = `
@@ -92,6 +94,7 @@ func inboxProxy(next http.Handler, user string) http.Handler {
 
 func (s *DeleteTestSuite) SetupSuite() {
 	accessToken := s.generateDummyToken()
+	s.accessToken = accessToken
 
 	backend := s3mem.New()
 	faker := gofakes3.New(backend)
@@ -123,6 +126,11 @@ func (s *DeleteTestSuite) SetupSuite() {
 	if err = os.WriteFile(s.configPath, fmt.Appendf([]byte{}, configFormat, accessToken, s.s3HTTPServer.URL), 0600); err != nil {
 		s.FailNow("failed to write to s3cmd.conf test file", err)
 	}
+
+	s.configPathNoToken = filepath.Join(s.T().TempDir(), "s3cmd-no-token.conf")
+	if err = os.WriteFile(s.configPathNoToken, fmt.Appendf([]byte{}, configFormat, "", s.s3HTTPServer.URL), 0600); err != nil {
+		s.FailNow("failed to write to s3cmd-no-token.conf test file", err)
+	}
 }
 
 func (s *DeleteTestSuite) TearDownSuite() {
@@ -133,6 +141,8 @@ func (s *DeleteTestSuite) SetupTest() {
 	deleteCmd.Root().Flag("config").Value.Set(s.configPath)
 	deleteCmd.Flag("recursive").Value.Set("false")
 	deleteCmd.Flag("dry-run").Value.Set("false")
+	deleteCmd.Flag("access-token").Value.Set("")
+	_ = os.Unsetenv("ACCESSTOKEN")
 	os.Args = []string{"", "delete"}
 
 	s.testFiles = []string{
@@ -326,4 +336,58 @@ func (s *DeleteTestSuite) TestDeleteDryRunFileNotFound() {
 	for _, file := range s.testFiles {
 		assert.True(s.T(), s.fileExists(file))
 	}
+}
+
+func (s *DeleteTestSuite) TestDeleteNoAccessToken() {
+	os.Args = []string{"", "delete", "dummyFolder1/testfile1"}
+	deleteCmd.Root().Flag("config").Value.Set(s.configPathNoToken)
+
+	err := deleteCmd.Execute()
+	assert.EqualError(s.T(), err, "no access token supplied")
+	assert.True(s.T(), s.fileExists("dummyFolder1/testfile1"))
+}
+
+func (s *DeleteTestSuite) TestDeleteInvalidAccessTokenInEnvVariable() {
+	_ = os.Setenv("ACCESSTOKEN", "BadToken")
+	os.Args = []string{"", "delete", "dummyFolder1/testfile1"}
+
+	err := deleteCmd.Execute()
+	assert.EqualError(s.T(), err, "could not parse token, reason: token contains an invalid number of segments")
+	assert.True(s.T(), s.fileExists("dummyFolder1/testfile1"))
+}
+
+func (s *DeleteTestSuite) TestDeleteValidAccessTokenInEnvVariable() {
+	_ = os.Setenv("ACCESSTOKEN", s.accessToken)
+	os.Args = []string{"", "delete", "dummyFolder1/testfile1"}
+	deleteCmd.Root().Flag("config").Value.Set(s.configPathNoToken)
+
+	err := deleteCmd.Execute()
+	assert.NoError(s.T(), err)
+	assert.False(s.T(), s.fileExists("dummyFolder1/testfile1"))
+}
+
+func (s *DeleteTestSuite) TestDeleteInvalidAccessTokenInFlag() {
+	os.Args = []string{"", "delete", "--access-token", "BadToken", "dummyFolder1/testfile1"}
+
+	err := deleteCmd.Execute()
+	assert.EqualError(s.T(), err, "could not parse token, reason: token contains an invalid number of segments")
+	assert.True(s.T(), s.fileExists("dummyFolder1/testfile1"))
+}
+
+func (s *DeleteTestSuite) TestDeleteValidAccessTokenInFlag() {
+	os.Args = []string{"", "delete", "--access-token", s.accessToken, "dummyFolder1/testfile1"}
+	deleteCmd.Root().Flag("config").Value.Set(s.configPathNoToken)
+
+	err := deleteCmd.Execute()
+	assert.NoError(s.T(), err)
+	assert.False(s.T(), s.fileExists("dummyFolder1/testfile1"))
+}
+
+func (s *DeleteTestSuite) TestDeleteAccessTokenFlagOverrulesEnvVariable() {
+	_ = os.Setenv("ACCESSTOKEN", "BadToken")
+	os.Args = []string{"", "delete", "--access-token", s.accessToken, "dummyFolder1/testfile1"}
+
+	err := deleteCmd.Execute()
+	assert.NoError(s.T(), err)
+	assert.False(s.T(), s.fileExists("dummyFolder1/testfile1"))
 }
