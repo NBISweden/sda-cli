@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	rootcmd "github.com/NBISweden/sda-cli/cmd"
@@ -16,6 +17,7 @@ import (
 
 var recursiveDelete bool
 var dryRun bool
+var accessToken string
 
 var deleteCmd = &cobra.Command{
 	Use:   "delete [flags] [file(s) | folder(s)]",
@@ -48,6 +50,7 @@ func init() {
 	rootcmd.AddCommand(deleteCmd)
 	deleteCmd.Flags().BoolVarP(&recursiveDelete, "recursive", "r", false, "Delete direcotries recursively. Without this flag, paths will be treated as files")
 	deleteCmd.Flags().BoolVar(&dryRun, "dry-run", false, "Show which files would be deleted without deleting them")
+	deleteCmd.Flags().StringVar(&accessToken, "access-token", "", "Access token for the SDA inbox service. This is optional if already set in the config file or as 'ACCESSTOKEN' environment variable")
 }
 
 func Delete(args []string, configPath string) error {
@@ -55,6 +58,16 @@ func Delete(args []string, configPath string) error {
 	config, err := helpers.GetAuth(configPath)
 	if err != nil {
 		return fmt.Errorf("failed to load config file, reason: %v", err)
+	}
+
+	if accessToken == "" && os.Getenv("ACCESSTOKEN") == "" && config.AccessToken == "" {
+		return errors.New("no access token supplied")
+	}
+
+	if accessToken != "" {
+		config.AccessToken = accessToken
+	} else if envToken := os.Getenv("ACCESSTOKEN"); envToken != "" {
+		config.AccessToken = envToken
 	}
 
 	err = helpers.CheckTokenExpiration(config.AccessToken)
