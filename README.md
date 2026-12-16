@@ -283,6 +283,13 @@ Before using the delete functionality, ensure you have downloaded the
 configuration file `s3cmd-inbox.conf`, following the same procedure as for
 [uploading files](#download-the-configuration-file).
 
+The access token required for authentication can be provided in one of three
+ways, listed in order of priority:
+
+1. Using the `--access-token` flag in the command.
+2. From the `ACCESSTOKEN` environment variable.
+3. In the configuration file.
+
 ### Delete files
 
 You can delete files that have been uploaded to the user's inbox. To delete a
@@ -325,11 +332,24 @@ flag. It can be combined with the `-r` flag. For example:
 ./sda-cli --config <configuration_file> delete --dry-run -r <folder_to_delete>
 ```
 
+### Skip the confirmation
+
+Before deleting, the command lists the files to be deleted and asks for
+confirmation. Only `y` or `yes` confirms the deletion; any other answer cancels
+it. To skip the confirmation, for example in scripts, use the `--yes` (`-y`)
+flag:
+
+```bash
+./sda-cli --config <configuration_file> delete --yes <file_to_delete>
+```
+
 **Notes**:
 
 - Before deleting, the command checks that all the given files or folders
 exist. If any of them is missing, the process will exit without deleting
 anything.
+- If the confirmation cannot be read, for example when the command is run in a
+script without `--yes`, the deletion is cancelled.
 - Deleted files cannot be recovered.
 
 ## List
