@@ -93,10 +93,16 @@ func Delete(args []string, configPath string) error {
 		return deleteDirectories(s3Client, *config, args)
 	}
 
+	err = checkFilesExist(s3Client, config.AccessKey, args)
+	if err != nil {
+		return err
+	}
+
 	return deleteFiles(s3Client, config.AccessKey, args)
 }
 
-// deleteDirectories removes all files under the given directories in the user's folder
+// deleteDirectories removes all files under the given directories in the user's folder.
+// Checking if files exist is not needed because it is a list returned by ListFiles.
 func deleteDirectories(s3Client *s3.Client, config helpers.Config, dirs []string) error {
 	var filesList []string
 	var missingDirs []string
@@ -127,9 +133,8 @@ func deleteDirectories(s3Client *s3.Client, config helpers.Config, dirs []string
 	return deleteFiles(s3Client, config.AccessKey, filesList)
 }
 
-// deleteFiles removes the given files from the user's bucket
-func deleteFiles(s3Client *s3.Client, bucket string, filesList []string) error {
-	// Check that all files exist in bucket before start deleting
+// checkFilesExist checks that all given files exist in the user's bucket
+func checkFilesExist(s3Client *s3.Client, bucket string, filesList []string) error {
 	var missingFiles []string
 	for _, file := range filesList {
 		_, err := s3Client.HeadObject(context.Background(), &s3.HeadObjectInput{
@@ -151,6 +156,11 @@ func deleteFiles(s3Client *s3.Client, bucket string, filesList []string) error {
 		return fmt.Errorf("files not found: %s", strings.Join(missingFiles, ", "))
 	}
 
+	return nil
+}
+
+// deleteFiles removes the given files from the user's bucket
+func deleteFiles(s3Client *s3.Client, bucket string, filesList []string) error {
 	if dryRun {
 		for _, file := range filesList {
 			_, _ = fmt.Printf("Would delete file: %s\n", file)
