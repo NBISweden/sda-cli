@@ -82,11 +82,23 @@ func (s *DeleteTestSuite) generateDummyToken() string {
 // "<user>/<path>", the way the inbox stores them, so that they match the keys
 // returned by helpers.ListFiles. All other requests (create bucket, list) are
 // passed through unchanged. Without this the recursive delete cannot be tested.
+// Like the inbox proxy, deleting a file that does not exist returns 404
+// (gofakes3 itself returns success, as S3 does).
 func inboxProxy(next http.Handler, user string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if key, ok := strings.CutPrefix(r.URL.Path, "/"+user+"/"); ok && key != "" {
 			r.URL.Path = "/" + user + "/" + user + "/" + key
 			r.URL.RawPath = ""
+
+			if r.Method == http.MethodDelete {
+				head := httptest.NewRecorder()
+				next.ServeHTTP(head, httptest.NewRequest(http.MethodHead, r.URL.String(), nil))
+				if head.Code == http.StatusNotFound {
+					http.Error(w, "Not Found", http.StatusNotFound)
+
+					return
+				}
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -190,6 +202,21 @@ func (s *DeleteTestSuite) captureStdout() (string, error) {
 	return string(output), err
 }
 
+func (s *DeleteTestSuite) captureStderr() (string, error) {
+	rescueStderr := os.Stderr
+	r, w, _ := os.Pipe()
+	os.Stderr = w
+
+	err := deleteCmd.Execute()
+
+	_ = w.Close()
+	os.Stderr = rescueStderr
+	output, _ := io.ReadAll(r)
+	_ = r.Close()
+
+	return string(output), err
+}
+
 // setStdin makes the given input available on stdin and returns a function that restores stdin
 func (s *DeleteTestSuite) setStdin(input string) func() {
 	rescueStdin := os.Stdin
@@ -247,10 +274,11 @@ func (s *DeleteTestSuite) TestDeleteTwoFiles() {
 }
 
 func (s *DeleteTestSuite) TestDeleteFileNotFound() {
-	os.Args = []string{"", "delete", "dummyFolder1/wrongfile"}
+	os.Args = []string{"", "delete", "--yes", "dummyFolder1/wrongfile"}
 
-	err := deleteCmd.Execute()
-	assert.EqualError(s.T(), err, "files not found: dummyFolder1/wrongfile")
+	output, err := s.captureStderr()
+	assert.NoError(s.T(), err)
+	assert.Contains(s.T(), output, "Warning: file dummyFolder1/wrongfile does not exist, skipping")
 
 	for _, file := range s.testFiles {
 		assert.True(s.T(), s.fileExists(file))
@@ -258,14 +286,16 @@ func (s *DeleteTestSuite) TestDeleteFileNotFound() {
 }
 
 func (s *DeleteTestSuite) TestDeleteOneFileNotFound() {
-	os.Args = []string{"", "delete", "dummyFolder1/testfile1", "dummyFolder2/wrongfile"}
+	os.Args = []string{"", "delete", "--yes", "dummyFolder2/wrongfile", "dummyFolder1/testfile1"}
 
-	err := deleteCmd.Execute()
-	assert.EqualError(s.T(), err, "files not found: dummyFolder2/wrongfile")
+	output, err := s.captureStderr()
+	assert.NoError(s.T(), err)
+	assert.Contains(s.T(), output, "Warning: file dummyFolder2/wrongfile does not exist, skipping")
 
-	for _, file := range s.testFiles {
-		assert.True(s.T(), s.fileExists(file))
-	}
+	assert.False(s.T(), s.fileExists("dummyFolder1/testfile1"))
+	assert.True(s.T(), s.fileExists("dummyFolder1/testfile2"))
+	assert.True(s.T(), s.fileExists("dummyFolder2/testfile1"))
+	assert.True(s.T(), s.fileExists("dummyFolder2/testfile2"))
 }
 
 func (s *DeleteTestSuite) TestDeleteOneFolder() {
@@ -348,8 +378,11 @@ func (s *DeleteTestSuite) TestDeleteDryRunFileNotFound() {
 	os.Args = []string{"", "delete", "--dry-run", "dummyFolder1/testfile1", "dummyFolder2/wrongfile"}
 
 	output, err := s.captureStdout()
-	assert.EqualError(s.T(), err, "files not found: dummyFolder2/wrongfile")
-	assert.NotContains(s.T(), output, "Would delete file")
+	assert.NoError(s.T(), err)
+
+	// Dry-run does not check if the files exist, so both files are listed
+	assert.Contains(s.T(), output, "Would delete file: dummyFolder1/testfile1")
+	assert.Contains(s.T(), output, "Would delete file: dummyFolder2/wrongfile")
 
 	for _, file := range s.testFiles {
 		assert.True(s.T(), s.fileExists(file))
