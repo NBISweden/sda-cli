@@ -54,7 +54,7 @@ Use '--dry-run' to see which files would be deleted without deleting them.`,
 
 func init() {
 	rootcmd.AddCommand(deleteCmd)
-	deleteCmd.Flags().BoolVarP(&recursiveDelete, "recursive", "r", false, "Delete direcotries recursively. Without this flag, paths will be treated as files")
+	deleteCmd.Flags().BoolVarP(&recursiveDelete, "recursive", "r", false, "Delete directories recursively. Without this flag, paths will be treated as files")
 	deleteCmd.Flags().BoolVar(&dryRun, "dry-run", false, "Show which files would be deleted without deleting them")
 	deleteCmd.Flags().BoolVarP(&assumeYes, "yes", "y", false, "Delete without asking for confirmation")
 	deleteCmd.Flags().StringVar(&accessToken, "access-token", "", "Access token for the SDA inbox service. This is optional if already set in the config file or as 'ACCESSTOKEN' environment variable")
