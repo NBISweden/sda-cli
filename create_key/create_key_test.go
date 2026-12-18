@@ -31,7 +31,7 @@ func (s *CreateKeyTests) SetupTest() {
 }
 
 func (s *CreateKeyTests) TearDownTest() {
-	os.Remove(s.tempDir) //nolint:errcheck
+	_ = os.Remove(s.tempDir) //nolint:errcheck
 }
 
 func (s *CreateKeyTests) TestgenerateKeyPair() {
@@ -46,12 +46,12 @@ func (s *CreateKeyTests) TestgenerateKeyPair() {
 	assert.EqualError(s.T(), err, fmt.Sprintf("key pair with name '%v' seems to already exist, refusing to overwrite", testFileName))
 
 	// remove the public key to test the private key exists error
-	os.Remove(fmt.Sprintf("%s.pub.pem", testFileName)) //nolint:errcheck
+	_ = os.Remove(fmt.Sprintf("%s.pub.pem", testFileName)) //nolint:errcheck
 	err = GenerateKeyPair(testFileName, "")
 	assert.EqualError(s.T(), err, fmt.Sprintf("key pair with name '%v' seems to already exist, refusing to overwrite", testFileName))
 
 	// remove the private key so we can try again
-	os.Remove(fmt.Sprintf("%s.sec.pem", testFileName)) //nolint:errcheck
+	_ = os.Remove(fmt.Sprintf("%s.sec.pem", testFileName)) //nolint:errcheck
 
 	password := "testPassword"
 

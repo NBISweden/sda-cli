@@ -277,6 +277,81 @@ Notes:
 - `--continue` can be combined with any of the available flags except `--force-overwrite`. In this case, the latter takes precedence.
 - `--continue` will not resume partially uploaded files. Any such file will be re-uploaded.
 
+## Delete
+
+Before using the delete functionality, ensure you have downloaded the
+configuration file `s3cmd-inbox.conf`, following the same procedure as for
+[uploading files](#download-the-configuration-file).
+
+The access token required for authentication can be provided in one of three
+ways, listed in order of priority:
+
+1. Using the `--access-token` flag in the command.
+2. From the `ACCESSTOKEN` environment variable.
+3. In the configuration file.
+
+### Delete files
+
+You can delete files that have been uploaded to the user's inbox. To delete a
+specific file, use the following command:
+
+```bash
+./sda-cli --config <configuration_file> delete <file_to_delete>
+```
+
+where `<configuration_file>` refers to the configuration file downloaded in the
+previous step, and `<file_to_delete>` is the path of the file in the inbox, as
+shown by the [list](#list-uploaded-files) command (e.g.
+`folder/data_file.c4gh`).
+
+To delete multiple files at once, list them separated by spaces, as shown below:
+
+```bash
+./sda-cli --config <configuration_file> delete <file_1_to_delete> <file_2_to_delete>
+```
+
+### Delete folders
+
+You can delete all files in a folder, including those in subfolders, using the
+`-r` flag. For example:
+
+```bash
+./sda-cli --config <configuration_file> delete -r <folder_to_delete>
+```
+
+To delete multiple folders, list them separated by spaces.
+
+**Note**: If the `-r` flag is omitted, all paths are treated as files.
+
+### Dry run
+
+To see which files would be deleted without deleting them, use the `--dry-run`
+flag. It can be combined with the `-r` flag. For example:
+
+```bash
+./sda-cli --config <configuration_file> delete --dry-run -r <folder_to_delete>
+```
+
+### Skip the confirmation
+
+Before deleting, the command lists the files to be deleted and asks for
+confirmation. Only `y` or `yes` confirms the deletion; any other answer cancels
+it. To skip the confirmation, for example in scripts, use the `--yes` (`-y`)
+flag:
+
+```bash
+./sda-cli --config <configuration_file> delete --yes <file_to_delete>
+```
+
+**Notes**:
+
+- Before deleting, the command checks that all the given files or folders
+exist. If any of them is missing, the process will exit without deleting
+anything.
+- If the confirmation cannot be read, for example when the command is run in a
+script without `--yes`, the deletion is cancelled.
+- Deleted files cannot be recovered.
+
 ## List
 
 Before using the list functionality, ensure you have downloaded the configuration file. Follow the same procedure as you did for the upload configuration, but click **Download credentials to access the Archive** and save the file as `s3cmd-download.conf` in the same folder as the `sda-cli` executable.

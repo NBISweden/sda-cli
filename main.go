@@ -6,6 +6,7 @@ import (
 	"github.com/NBISweden/sda-cli/cmd"
 	_ "github.com/NBISweden/sda-cli/create_key"
 	_ "github.com/NBISweden/sda-cli/decrypt"
+	_ "github.com/NBISweden/sda-cli/delete"
 	_ "github.com/NBISweden/sda-cli/download"
 	_ "github.com/NBISweden/sda-cli/encrypt"
 	_ "github.com/NBISweden/sda-cli/htsget"

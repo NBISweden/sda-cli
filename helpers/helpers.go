@@ -576,3 +576,29 @@ func AdjustChunkSizeMb(uploadSize, configuredMb int64) (int64, error) {
 
 	return max(configuredMb, needed), nil
 }
+
+// CreateS3Client returns an S3 client configured from cfg for use with
+// S3-compatible storage endpoints.
+func CreateS3Client(config Config, region string) (*s3.Client, error) {
+	awsconf, err := awsconfig.LoadDefaultConfig(context.Background(),
+		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
+			config.AccessKey,
+			config.SecretKey,
+			config.AccessToken,
+		)),
+		awsconfig.WithRegion(region),
+		awsconfig.WithBaseEndpoint(config.HostBase),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load aws config, reason %v", err)
+	}
+
+	s3Client := s3.NewFromConfig(awsconf, func(o *s3.Options) {
+		o.UsePathStyle = true
+		o.EndpointOptions.DisableHTTPS = !config.UseHTTPS
+		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
+		o.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
+	})
+
+	return s3Client, nil
+}

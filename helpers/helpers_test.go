@@ -101,9 +101,9 @@ func (s *HelperTests) SetupTest() {
 }
 
 func (s *HelperTests) TearDownTest() {
-	os.Remove(s.testFile.Name())  // #nosec G703
-	os.Remove(s.testFile1.Name()) // #nosec G703
-	os.Remove(s.tempDir)          //nolint:errcheck
+	_ = os.Remove(s.testFile.Name())  // #nosec G703
+	_ = os.Remove(s.testFile1.Name()) // #nosec G703
+	_ = os.Remove(s.tempDir)          //nolint:errcheck
 }
 
 func (s *HelperTests) TestFileExists() {
@@ -533,7 +533,7 @@ public_key = 27be42445fd9e39c9be39e6b36a55e61e3801fc845f63781a813d3fe9977e17a
 	assert.NoError(s.T(), err)
 
 	if assert.FileExists(s.T(), "key-from-oidc.pub.pem") {
-		os.Remove("key-from-oidc.pub.pem") //nolint:errcheck
+		_ = os.Remove("key-from-oidc.pub.pem") //nolint:errcheck
 	}
 }
 
@@ -590,10 +590,10 @@ func (s *HelperTests) TestPromptOverwrite() {
 
 		_, err = win.Write([]byte(testCase.input))
 		s.NoError(err)
-		win.Close()
+		_ = win.Close()
 
 		result, err := PromptOverwrite("testfile")
-		wout.Close()
+		_ = wout.Close()
 
 		s.NoError(err)
 		s.Equal(testCase.expected, result, "Input: %s", testCase.input)
@@ -604,8 +604,8 @@ func (s *HelperTests) TestPromptOverwrite() {
 			s.Contains(string(out), "Invalid input. Please use [Y]es/[N]o/[A]lways/Ne[V]er.")
 		}
 
-		rin.Close()
-		rout.Close()
+		_ = rin.Close()
+		_ = rout.Close()
 	}
 }
 
