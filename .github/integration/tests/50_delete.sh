@@ -32,14 +32,6 @@ if ! s3cmd -c testing/directS3 ls "s3://test/$user/deleteFolder1/data_file1.c4gh
 fi
 echo "Dry-run listed the file without deleting it"
 
-# Dry-run test: the file does not exist and should fail
-msg=$(./sda-cli --config testing/s3cmd.conf delete --dry-run deleteFolder1/wrongfile.c4gh 2>&1 || true)
-if ! grep -q "files not found: deleteFolder1/wrongfile.c4gh" <<< "$msg"; then
-    echo "Wrong error message for dry-run with a missing file: $msg"
-    exit 1
-fi
-echo "Dry-run with a missing file failed as expected"
-
 # Delete test: a file that exists is deleted (success)
 output=$(./sda-cli --config testing/s3cmd.conf delete --yes deleteFolder1/data_file1.c4gh)
 if ! grep -q "Deleted file: deleteFolder1/data_file1.c4gh" <<< "$output"; then
@@ -52,17 +44,29 @@ if s3cmd -c testing/directS3 ls "s3://test/$user/deleteFolder1/data_file1.c4gh" 
 fi
 echo "Deleted the file from the s3 backend"
 
-# Delete test: two files where one does not exist should fail and delete nothing
-msg=$(./sda-cli --config testing/s3cmd.conf delete deleteFolder1/data_file2.c4gh deleteFolder1/wrongfile.c4gh 2>&1 || true)
-if ! grep -q "files not found: deleteFolder1/wrongfile.c4gh" <<< "$msg"; then
-    echo "Wrong error message for delete with a missing file: $msg"
+# Delete test: a file that does not exist is skipped with a warning (success)
+output=$(./sda-cli --config testing/s3cmd.conf delete --yes deleteFolder1/wrongfile.c4gh 2>&1)
+if ! grep -q "Warning: file deleteFolder1/wrongfile.c4gh does not exist, skipping" <<< "$output"; then
+    echo "No warning for delete of a missing file: $output"
     exit 1
 fi
-if ! s3cmd -c testing/directS3 ls "s3://test/$user/deleteFolder1/data_file2.c4gh" | grep -q data_file2.c4gh; then
-    echo "The existing file was deleted even though the other file does not exist"
+echo "Delete of a missing file was skipped with a warning"
+
+# Delete test: two files where the first does not exist, the second one is still deleted
+output=$(./sda-cli --config testing/s3cmd.conf delete --yes deleteFolder1/wrongfile.c4gh deleteFolder1/data_file2.c4gh 2>&1)
+if ! grep -q "Warning: file deleteFolder1/wrongfile.c4gh does not exist, skipping" <<< "$output"; then
+    echo "No warning for the missing file: $output"
     exit 1
 fi
-echo "Delete with a missing file failed as expected and the existing file was kept"
+if ! grep -q "Deleted file: deleteFolder1/data_file2.c4gh" <<< "$output"; then
+    echo "The existing file was not reported as deleted: $output"
+    exit 1
+fi
+if s3cmd -c testing/directS3 ls "s3://test/$user/deleteFolder1/data_file2.c4gh" | grep -q data_file2.c4gh; then
+    echo "The existing file was not deleted from the s3 backend"
+    exit 1
+fi
+echo "Delete with a missing file skipped it and deleted the existing file"
 
 # Recursive delete test: a folder that does not exist should fail
 msg=$(./sda-cli --config testing/s3cmd.conf delete -r wrongFolder 2>&1 || true)
