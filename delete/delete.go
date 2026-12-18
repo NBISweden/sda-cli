@@ -6,14 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 
 	rootcmd "github.com/NBISweden/sda-cli/cmd"
 	"github.com/NBISweden/sda-cli/helpers"
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/spf13/cobra"
 )
 
@@ -93,11 +94,6 @@ func Delete(args []string, configPath string) error {
 		return deleteDirectories(s3Client, *config, args)
 	}
 
-	err = checkFilesExist(s3Client, config.AccessKey, args)
-	if err != nil {
-		return err
-	}
-
 	return deleteFiles(s3Client, config.AccessKey, args)
 }
 
@@ -133,32 +129,6 @@ func deleteDirectories(s3Client *s3.Client, config helpers.Config, dirs []string
 	return deleteFiles(s3Client, config.AccessKey, filesList)
 }
 
-// checkFilesExist checks that all given files exist in the user's bucket
-func checkFilesExist(s3Client *s3.Client, bucket string, filesList []string) error {
-	var missingFiles []string
-	for _, file := range filesList {
-		_, err := s3Client.HeadObject(context.Background(), &s3.HeadObjectInput{
-			Bucket: aws.String(bucket),
-			Key:    aws.String(file),
-		})
-		if err != nil {
-			var notFound *types.NotFound
-			if errors.As(err, &notFound) {
-				missingFiles = append(missingFiles, file)
-
-				continue
-			}
-
-			return fmt.Errorf("failed to check file %s, reason: %v", file, err)
-		}
-	}
-	if len(missingFiles) > 0 {
-		return fmt.Errorf("files not found: %s", strings.Join(missingFiles, ", "))
-	}
-
-	return nil
-}
-
 // deleteFiles removes the given files from the user's bucket
 func deleteFiles(s3Client *s3.Client, bucket string, filesList []string) error {
 	if dryRun {
@@ -184,6 +154,13 @@ func deleteFiles(s3Client *s3.Client, bucket string, filesList []string) error {
 			Bucket: aws.String(bucket),
 			Key:    aws.String(file),
 		})
+		// If S3inbox returns 404 then file is missing, warn and move on
+		var respErr *awshttp.ResponseError
+		if errors.As(err, &respErr) && respErr.HTTPStatusCode() == http.StatusNotFound {
+			_, _ = fmt.Fprintf(os.Stderr, "Warning: file %s does not exist, skipping\n", file)
+
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("failed to delete file %s, reason: %v", file, err)
 		}
